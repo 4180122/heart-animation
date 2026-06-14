@@ -95,16 +95,30 @@ function loadModel(url) {
         currentMixer = new THREE.AnimationMixer(currentRoot);
         currentMixer.clipAction(gltf.animations[0]).play();
       }
+      const btn = document.getElementById("toggle");
+      if (btn) btn.disabled = false;
     },
     undefined,
     (err) => {
       console.error("GLB load failed:", err);
       overlay.classList.add("visible");
+      const btn = document.getElementById("toggle");
+      if (btn) btn.disabled = false;
     }
   );
 }
 
-loadModel("./public/heart.glb");
+const MODELS = ["./public/heart.glb", "./public/heart-alt.glb"];
+let modelIndex = 0;
+
+const toggleButton = document.getElementById("toggle");
+toggleButton.addEventListener("click", () => {
+  modelIndex = (modelIndex + 1) % MODELS.length;
+  toggleButton.disabled = true;
+  loadModel(MODELS[modelIndex]);
+});
+
+loadModel(MODELS[modelIndex]);
 
 function onResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
