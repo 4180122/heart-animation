@@ -100,7 +100,12 @@ function sampleBeat(elapsed) {
 }
 
 // Atria (top) contract before ventricles (bottom) by ~PR interval.
-const ATRIA_VENTRICLE_DELAY = 0.12;
+// Tuned larger than physiological PR so the wave reads visually.
+const ATRIA_VENTRICLE_DELAY = 0.25;
+// Vertices above this normalized Y are "atria" and lead the beat.
+// Below ATRIA_FADE_END they all share the full ventricular lag.
+const ATRIA_LEAD_START = 0.55;
+const ATRIA_LEAD_END = 0.8;
 
 function makeSmoothBeatDriver(root) {
   let mesh = null;
@@ -131,11 +136,16 @@ function makeSmoothBeatDriver(root) {
   }
   const yRange = yMax - yMin || 1;
 
-  // Top (max Y, atria) → offset 0. Bottom (min Y, ventricles) → offset delay.
+  // Top vertices lead (atria), bottom share the late phase (ventricles),
+  // with a soft transition band in between.
   const phaseOffsets = new Float32Array(count);
   for (let i = 0; i < count; i++) {
     const u = (basePos[i * 3 + 1] - yMin) / yRange;
-    phaseOffsets[i] = (1 - u) * ATRIA_VENTRICLE_DELAY;
+    let lead;
+    if (u >= ATRIA_LEAD_END) lead = 1.0;
+    else if (u <= ATRIA_LEAD_START) lead = 0.0;
+    else lead = (u - ATRIA_LEAD_START) / (ATRIA_LEAD_END - ATRIA_LEAD_START);
+    phaseOffsets[i] = (1 - lead) * ATRIA_VENTRICLE_DELAY;
   }
 
   const arr = posAttr.array;
