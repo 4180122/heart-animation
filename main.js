@@ -88,12 +88,18 @@ function makeGalaxyDisk(count, radius) {
 }
 
 const galaxy = new THREE.Group();
-galaxy.add(makeStarSphere(4000, 45));
+const starSphere = makeStarSphere(4000, 45);
+galaxy.add(starSphere);
 const disk = makeGalaxyDisk(9000, 38);
 disk.rotation.x = 0.55;
 disk.rotation.z = 0.25;
 galaxy.add(disk);
 scene.add(galaxy);
+
+const STAR_BASE_SIZE = starSphere.material.size;
+const STAR_PULSE_SIZE = 0.16;
+const DISK_BASE_OPACITY = disk.material.opacity;
+const DISK_PULSE_OPACITY = 0.4;
 
 const camera = new THREE.PerspectiveCamera(
   45,
@@ -328,6 +334,9 @@ function tick() {
   if (currentMixer) currentMixer.update(dt);
   if (currentDriver) currentDriver(clock.elapsedTime);
   galaxy.rotation.y += dt * 0.015;
+  const beat = sampleBeat(clock.elapsedTime);
+  starSphere.material.size = STAR_BASE_SIZE + beat * STAR_PULSE_SIZE;
+  disk.material.opacity = DISK_BASE_OPACITY + beat * DISK_PULSE_OPACITY;
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
