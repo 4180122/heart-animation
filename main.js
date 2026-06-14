@@ -90,13 +90,17 @@ const PRIMARY_BEAT = [
 const PRIMARY_BEAT_PERIOD = 1.0;
 
 function sampleBeat(elapsed) {
-  const phase = (elapsed % PRIMARY_BEAT_PERIOD) / PRIMARY_BEAT_PERIOD;
+  let phase = (elapsed / PRIMARY_BEAT_PERIOD) % 1;
+  if (phase < 0) phase += 1;
   const fIdx = phase * (PRIMARY_BEAT.length - 1);
   const i = Math.floor(fIdx);
   const j = Math.min(i + 1, PRIMARY_BEAT.length - 1);
   const t = fIdx - i;
   return PRIMARY_BEAT[i] * (1 - t) + PRIMARY_BEAT[j] * t;
 }
+
+// Atria (top) contract before ventricles (bottom) by ~PR interval.
+const ATRIA_VENTRICLE_DELAY = 0.12;
 
 function makeSmoothBeatDriver(root) {
   let mesh = null;
@@ -106,8 +110,45 @@ function makeSmoothBeatDriver(root) {
     }
   });
   if (!mesh) return null;
+
+  // Drive vertices on CPU so each can have its own phase. Disable GPU morph.
+  mesh.morphTargetInfluences[0] = 0;
+
+  const geo = mesh.geometry;
+  const posAttr = geo.attributes.position;
+  const morphAttr = geo.morphAttributes.position[0];
+  const count = posAttr.count;
+
+  const basePos = new Float32Array(posAttr.array.length);
+  basePos.set(posAttr.array);
+  const morphDelta = morphAttr.array;
+
+  let yMin = Infinity, yMax = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const y = basePos[i * 3 + 1];
+    if (y < yMin) yMin = y;
+    if (y > yMax) yMax = y;
+  }
+  const yRange = yMax - yMin || 1;
+
+  // Top (max Y, atria) → offset 0. Bottom (min Y, ventricles) → offset delay.
+  const phaseOffsets = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const u = (basePos[i * 3 + 1] - yMin) / yRange;
+    phaseOffsets[i] = (1 - u) * ATRIA_VENTRICLE_DELAY;
+  }
+
+  const arr = posAttr.array;
   return (elapsed) => {
-    mesh.morphTargetInfluences[0] = sampleBeat(elapsed);
+    for (let i = 0; i < count; i++) {
+      const w = sampleBeat(elapsed - phaseOffsets[i]);
+      const i3 = i * 3;
+      arr[i3] = basePos[i3] + w * morphDelta[i3];
+      arr[i3 + 1] = basePos[i3 + 1] + w * morphDelta[i3 + 1];
+      arr[i3 + 2] = basePos[i3 + 2] + w * morphDelta[i3 + 2];
+    }
+    posAttr.needsUpdate = true;
+    geo.computeVertexNormals();
   };
 }
 
