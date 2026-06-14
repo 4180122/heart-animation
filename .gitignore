@@ -1,0 +1,3 @@
+public/*.glb
+.DS_Store
+node_modules/
