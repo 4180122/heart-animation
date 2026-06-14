@@ -45,13 +45,15 @@ let currentRoot = null;
 let currentMixer = null;
 
 function frameObject(object3D) {
+  object3D.position.set(0, 0, 0);
+  object3D.scale.set(1, 1, 1);
   const box = new THREE.Box3().setFromObject(object3D);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
-  object3D.position.sub(center);
   const maxDim = Math.max(size.x, size.y, size.z) || 1;
   const scale = 1.2 / maxDim;
   object3D.scale.setScalar(scale);
+  object3D.position.copy(center).multiplyScalar(-scale);
   controls.target.set(0, 0, 0);
   camera.position.set(0, 0.2, 2.5);
   controls.update();
