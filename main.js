@@ -43,6 +43,7 @@ const clock = new THREE.Clock();
 
 let currentRoot = null;
 let currentMixer = null;
+let currentDriver = null;
 
 function frameObject(object3D) {
   object3D.position.set(0, 0, 0);
@@ -77,6 +78,30 @@ function disposeRoot(root) {
   });
 }
 
+function makeSmoothBeatDriver(root) {
+  let mesh = null;
+  root.traverse((n) => {
+    if (n.isMesh && n.morphTargetInfluences && n.morphTargetInfluences.length > 0) {
+      mesh = n;
+    }
+  });
+  if (!mesh) return null;
+  const period = 0.95;
+  const contractEnd = 0.35;
+  return (elapsed) => {
+    const phase = (elapsed % period) / period;
+    let w;
+    if (phase < contractEnd) {
+      const u = phase / contractEnd;
+      w = 0.5 - 0.5 * Math.cos(u * Math.PI);
+    } else {
+      const u = (phase - contractEnd) / (1 - contractEnd);
+      w = 0.5 + 0.5 * Math.cos(u * Math.PI);
+    }
+    mesh.morphTargetInfluences[0] = w;
+  };
+}
+
 function applyBeigeShine(root) {
   const mat = new THREE.MeshPhysicalMaterial({
     color: 0xd6b899,
@@ -108,11 +133,13 @@ function loadModel(entry) {
         currentMixer.stopAllAction();
         currentMixer = null;
       }
+      currentDriver = null;
       currentRoot = gltf.scene;
       scene.add(currentRoot);
       frameObject(currentRoot);
       if (entry.restyle) entry.restyle(currentRoot);
-      if (gltf.animations && gltf.animations.length > 0) {
+      currentDriver = entry.makeDriver ? entry.makeDriver(currentRoot) : null;
+      if (!currentDriver && gltf.animations && gltf.animations.length > 0) {
         currentMixer = new THREE.AnimationMixer(currentRoot);
         currentMixer.clipAction(gltf.animations[0]).play();
       }
@@ -131,7 +158,11 @@ function loadModel(entry) {
 
 const MODELS = [
   { url: "./public/heart.glb" },
-  { url: "./public/heart-alt.glb", restyle: applyBeigeShine },
+  {
+    url: "./public/heart-alt.glb",
+    restyle: applyBeigeShine,
+    makeDriver: makeSmoothBeatDriver,
+  },
 ];
 let modelIndex = 0;
 
@@ -154,6 +185,7 @@ window.addEventListener("resize", onResize);
 function tick() {
   const dt = clock.getDelta();
   if (currentMixer) currentMixer.update(dt);
+  if (currentDriver) currentDriver(clock.elapsedTime);
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
