@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const app = document.getElementById("app");
+const overlay = document.getElementById("overlay");
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -36,7 +38,73 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.target.set(0, 0, 0);
 
+const loader = new GLTFLoader();
 const clock = new THREE.Clock();
+
+let currentRoot = null;
+let currentMixer = null;
+
+function frameObject(object3D) {
+  const box = new THREE.Box3().setFromObject(object3D);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  object3D.position.sub(center);
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  const scale = 1.2 / maxDim;
+  object3D.scale.setScalar(scale);
+  controls.target.set(0, 0, 0);
+  camera.position.set(0, 0.2, 2.5);
+  controls.update();
+}
+
+function disposeRoot(root) {
+  if (!root) return;
+  root.traverse((node) => {
+    if (node.isMesh) {
+      node.geometry?.dispose?.();
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      mats.forEach((m) => {
+        if (!m) return;
+        for (const key of Object.keys(m)) {
+          const val = m[key];
+          if (val && val.isTexture) val.dispose();
+        }
+        m.dispose?.();
+      });
+    }
+  });
+}
+
+function loadModel(url) {
+  overlay.classList.remove("visible");
+  loader.load(
+    url,
+    (gltf) => {
+      if (currentRoot) {
+        scene.remove(currentRoot);
+        disposeRoot(currentRoot);
+      }
+      if (currentMixer) {
+        currentMixer.stopAllAction();
+        currentMixer = null;
+      }
+      currentRoot = gltf.scene;
+      scene.add(currentRoot);
+      frameObject(currentRoot);
+      if (gltf.animations && gltf.animations.length > 0) {
+        currentMixer = new THREE.AnimationMixer(currentRoot);
+        currentMixer.clipAction(gltf.animations[0]).play();
+      }
+    },
+    undefined,
+    (err) => {
+      console.error("GLB load failed:", err);
+      overlay.classList.add("visible");
+    }
+  );
+}
+
+loadModel("./public/heart.glb");
 
 function onResize() {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -47,6 +115,7 @@ window.addEventListener("resize", onResize);
 
 function tick() {
   const dt = clock.getDelta();
+  if (currentMixer) currentMixer.update(dt);
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
