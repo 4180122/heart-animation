@@ -77,10 +77,28 @@ function disposeRoot(root) {
   });
 }
 
-function loadModel(url) {
+function applyBeigeShine(root) {
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: 0xd6b899,
+    roughness: 0.45,
+    metalness: 0.0,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.2,
+  });
+  root.traverse((node) => {
+    if (node.isMesh) {
+      node.geometry.computeVertexNormals();
+      const old = Array.isArray(node.material) ? node.material : [node.material];
+      old.forEach((m) => m && m.dispose?.());
+      node.material = mat;
+    }
+  });
+}
+
+function loadModel(entry) {
   overlay.classList.remove("visible");
   loader.load(
-    url,
+    entry.url,
     (gltf) => {
       if (currentRoot) {
         scene.remove(currentRoot);
@@ -93,6 +111,7 @@ function loadModel(url) {
       currentRoot = gltf.scene;
       scene.add(currentRoot);
       frameObject(currentRoot);
+      if (entry.restyle) entry.restyle(currentRoot);
       if (gltf.animations && gltf.animations.length > 0) {
         currentMixer = new THREE.AnimationMixer(currentRoot);
         currentMixer.clipAction(gltf.animations[0]).play();
@@ -110,7 +129,10 @@ function loadModel(url) {
   );
 }
 
-const MODELS = ["./public/heart.glb", "./public/heart-alt.glb"];
+const MODELS = [
+  { url: "./public/heart.glb" },
+  { url: "./public/heart-alt.glb", restyle: applyBeigeShine },
+];
 let modelIndex = 0;
 
 const toggleButton = document.getElementById("toggle");
