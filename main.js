@@ -14,92 +14,131 @@ app.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x02020a);
 
-function makeStarSphere(count, radius) {
-  const positions = new Float32Array(count * 3);
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    const theta = Math.random() * Math.PI * 2;
-    const phi = Math.acos(2 * Math.random() - 1);
-    const r = radius * (0.92 + Math.random() * 0.08);
-    positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-    positions[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
-    positions[i * 3 + 2] = r * Math.cos(phi);
-    const t = Math.random();
-    let cr, cg, cb;
-    if (t < 0.7) { cr = 1.0; cg = 1.0; cb = 1.0; }
-    else if (t < 0.88) { cr = 0.7; cg = 0.8; cb = 1.0; }
-    else { cr = 1.0; cg = 0.8; cb = 0.6; }
-    const b = 0.4 + Math.random() * 0.6;
-    colors[i * 3] = cr * b;
-    colors[i * 3 + 1] = cg * b;
-    colors[i * 3 + 2] = cb * b;
+const STAR_VERTEX_SHADER = `
+  attribute float aSize;
+  varying vec3 vColor;
+  void main() {
+    vColor = color;
+    gl_PointSize = aSize;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  const mat = new THREE.PointsMaterial({
-    size: 0.12,
-    vertexColors: true,
-    sizeAttenuation: false,
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-  return new THREE.Points(geo, mat);
-}
+`;
+const STAR_FRAGMENT_SHADER = `
+  varying vec3 vColor;
+  void main() {
+    vec2 c = gl_PointCoord - 0.5;
+    float d = length(c);
+    if (d > 0.5) discard;
+    float a = smoothstep(0.5, 0.05, d);
+    gl_FragColor = vec4(vColor, a);
+  }
+`;
 
-function makeGalaxyDisk(count, radius) {
+function makeStarLayer({ count, radius, type, baseSizeMin, baseSizeMax }) {
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
-  const arms = 4;
+  const baseSizes = new Float32Array(count);
+  const sizes = new Float32Array(count);
+  const phaseOffsets = new Float32Array(count);
+  const pulseAmps = new Float32Array(count);
+
   for (let i = 0; i < count; i++) {
-    const arm = Math.floor(Math.random() * arms);
-    const r = Math.pow(Math.random(), 0.6) * radius;
-    const armAngle = (arm * Math.PI * 2) / arms;
-    const spiral = r * 0.18;
-    const jitter = (Math.random() - 0.5) * 0.6;
-    const angle = armAngle + spiral + jitter;
-    const thickness = radius * 0.04 * (0.4 + 0.6 * (1 - r / radius));
-    positions[i * 3] = Math.cos(angle) * r;
-    positions[i * 3 + 1] = (Math.random() - 0.5) * thickness;
-    positions[i * 3 + 2] = Math.sin(angle) * r;
-    const tNorm = r / radius;
-    const cr = 1.0 - tNorm * 0.4;
-    const cg = 0.75 + Math.random() * 0.2;
-    const cb = 0.55 + tNorm * 0.45;
-    const b = 0.3 + Math.random() * 0.5;
-    colors[i * 3] = cr * b;
-    colors[i * 3 + 1] = cg * b;
-    colors[i * 3 + 2] = cb * b;
+    let x, y, z;
+    if (type === "sphere") {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const r = radius * (0.92 + Math.random() * 0.08);
+      x = r * Math.sin(phi) * Math.cos(theta);
+      y = r * Math.sin(phi) * Math.sin(theta);
+      z = r * Math.cos(phi);
+    } else {
+      const arms = 4;
+      const arm = Math.floor(Math.random() * arms);
+      const r = Math.pow(Math.random(), 0.6) * radius;
+      const armAngle = (arm * Math.PI * 2) / arms;
+      const spiral = r * 0.18;
+      const jitter = (Math.random() - 0.5) * 0.6;
+      const angle = armAngle + spiral + jitter;
+      const thickness = radius * 0.04 * (0.4 + 0.6 * (1 - r / radius));
+      x = Math.cos(angle) * r;
+      y = (Math.random() - 0.5) * thickness;
+      z = Math.sin(angle) * r;
+    }
+    positions[i * 3] = x;
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = z;
+
+    let cr, cg, cb;
+    if (type === "sphere") {
+      const t = Math.random();
+      if (t < 0.7) { cr = 1.0; cg = 1.0; cb = 1.0; }
+      else if (t < 0.88) { cr = 0.7; cg = 0.8; cb = 1.0; }
+      else { cr = 1.0; cg = 0.8; cb = 0.6; }
+    } else {
+      const tNorm = Math.sqrt(x * x + z * z) / radius;
+      cr = 1.0 - tNorm * 0.4;
+      cg = 0.75 + Math.random() * 0.2;
+      cb = 0.55 + tNorm * 0.45;
+    }
+    const brightness = 0.4 + Math.random() * 0.6;
+    colors[i * 3] = cr * brightness;
+    colors[i * 3 + 1] = cg * brightness;
+    colors[i * 3 + 2] = cb * brightness;
+
+    const baseS = baseSizeMin + Math.random() * (baseSizeMax - baseSizeMin);
+    baseSizes[i] = baseS;
+    sizes[i] = baseS;
+    phaseOffsets[i] = Math.random() * 0.18;
+    pulseAmps[i] = 0.3 + Math.random() * 1.7;
   }
+
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  const mat = new THREE.PointsMaterial({
-    size: 0.18,
+  geo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: STAR_VERTEX_SHADER,
+    fragmentShader: STAR_FRAGMENT_SHADER,
     vertexColors: true,
-    sizeAttenuation: true,
     transparent: true,
-    opacity: 0.85,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  return new THREE.Points(geo, mat);
+  const points = new THREE.Points(geo, mat);
+  const sizeAttr = geo.attributes.aSize;
+
+  function update(elapsed) {
+    for (let i = 0; i < count; i++) {
+      const b = sampleBeat(elapsed - phaseOffsets[i]);
+      sizes[i] = baseSizes[i] * (1 + b * pulseAmps[i]);
+    }
+    sizeAttr.needsUpdate = true;
+  }
+
+  return { points, update };
 }
 
 const galaxy = new THREE.Group();
-const starSphere = makeStarSphere(4000, 45);
-galaxy.add(starSphere);
-const disk = makeGalaxyDisk(9000, 38);
-disk.rotation.x = 0.55;
-disk.rotation.z = 0.25;
-galaxy.add(disk);
+const starSphereLayer = makeStarLayer({
+  count: 4000,
+  radius: 45,
+  type: "sphere",
+  baseSizeMin: 1.0,
+  baseSizeMax: 3.5,
+});
+galaxy.add(starSphereLayer.points);
+const galaxyDiskLayer = makeStarLayer({
+  count: 9000,
+  radius: 38,
+  type: "disk",
+  baseSizeMin: 1.5,
+  baseSizeMax: 4.0,
+});
+galaxyDiskLayer.points.rotation.x = 0.55;
+galaxyDiskLayer.points.rotation.z = 0.25;
+galaxy.add(galaxyDiskLayer.points);
 scene.add(galaxy);
-
-const STAR_BASE_SIZE = starSphere.material.size;
-const STAR_PULSE_SIZE = 0.16;
-const DISK_BASE_OPACITY = disk.material.opacity;
-const DISK_PULSE_OPACITY = 0.4;
 
 const camera = new THREE.PerspectiveCamera(
   45,
@@ -334,9 +373,8 @@ function tick() {
   if (currentMixer) currentMixer.update(dt);
   if (currentDriver) currentDriver(clock.elapsedTime);
   galaxy.rotation.y += dt * 0.015;
-  const beat = sampleBeat(clock.elapsedTime);
-  starSphere.material.size = STAR_BASE_SIZE + beat * STAR_PULSE_SIZE;
-  disk.material.opacity = DISK_BASE_OPACITY + beat * DISK_PULSE_OPACITY;
+  starSphereLayer.update(clock.elapsedTime);
+  galaxyDiskLayer.update(clock.elapsedTime);
   controls.update();
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
