@@ -78,6 +78,26 @@ function disposeRoot(root) {
   });
 }
 
+// Sampled from primary heart's atrium translation curve (jalmer's "Beating Heart").
+// 31 frames over a 1-second cycle, normalized to [0, 1]. Fast contraction
+// (peak ~13% of cycle), long smooth relaxation — natural cardiac rhythm.
+const PRIMARY_BEAT = [
+  0.0, 0.2969, 0.625, 0.8906, 1.0, 0.9957, 0.9832, 0.9631, 0.9363, 0.9033,
+  0.8648, 0.8216, 0.7742, 0.7235, 0.67, 0.6145, 0.5576, 0.5, 0.4424, 0.3855,
+  0.33, 0.2765, 0.2258, 0.1784, 0.1352, 0.0967, 0.0637, 0.0369, 0.0168, 0.0043,
+  0.0,
+];
+const PRIMARY_BEAT_PERIOD = 1.0;
+
+function sampleBeat(elapsed) {
+  const phase = (elapsed % PRIMARY_BEAT_PERIOD) / PRIMARY_BEAT_PERIOD;
+  const fIdx = phase * (PRIMARY_BEAT.length - 1);
+  const i = Math.floor(fIdx);
+  const j = Math.min(i + 1, PRIMARY_BEAT.length - 1);
+  const t = fIdx - i;
+  return PRIMARY_BEAT[i] * (1 - t) + PRIMARY_BEAT[j] * t;
+}
+
 function makeSmoothBeatDriver(root) {
   let mesh = null;
   root.traverse((n) => {
@@ -86,19 +106,8 @@ function makeSmoothBeatDriver(root) {
     }
   });
   if (!mesh) return null;
-  const period = 0.95;
-  const contractEnd = 0.35;
   return (elapsed) => {
-    const phase = (elapsed % period) / period;
-    let w;
-    if (phase < contractEnd) {
-      const u = phase / contractEnd;
-      w = 0.5 - 0.5 * Math.cos(u * Math.PI);
-    } else {
-      const u = (phase - contractEnd) / (1 - contractEnd);
-      w = 0.5 + 0.5 * Math.cos(u * Math.PI);
-    }
-    mesh.morphTargetInfluences[0] = w;
+    mesh.morphTargetInfluences[0] = sampleBeat(elapsed);
   };
 }
 
